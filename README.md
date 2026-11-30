@@ -1,5 +1,28 @@
 # @plasius/game-audio-react
 
+## Runtime Provider
+
+Wrap a host in `GameAudioProvider` with fresh remote `flags` and a stable
+`createRuntime(onCaption)` factory returning `createWebAudioRuntime` from the
+published web package. The factory runs only on user activation. Pass
+`onCaption` to the runtime. Route-level dynamic imports keep the graph off the
+initial site load. Provider cleanup stops and disposes the adapter, including
+React StrictMode and route changes.
+
+`useGameAudio()` exposes activation, command dispatch, mute, category volume,
+stop, and the current accessible caption. `useGameAudioListener(position)` and
+`useGameAudioEmitter(id, position)` bind world poses; pass an emitter ID to
+`execute(command, emitterId)` to apply scene estimates. Provider `obstacles`
+accepts scene bounds from `@plasius/game-audio-spatial`. Moving a registered
+emitter updates existing voices; unmount stops its commands. Registrations are
+bounded and token-owned so stale cleanup cannot remove a newer registration.
+`usePlayerSystemAudioCue()` routes presentation commands to the System bus.
+
+Hosts evaluate `game.audio.controls` and `game.audio.diagnostics` capabilities
+before exposing controls or diagnostics. The provider requires foundation and
+React rollout flags, and delegates category rollout to the runtime. Captions
+remain available when playback is disabled. Do not send caption text to telemetry.
+
 [![npm version](https://img.shields.io/npm/v/@plasius/game-audio-react.svg)](https://www.npmjs.com/package/@plasius/game-audio-react)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/Plasius-LTD/game-audio-react/ci.yml?branch=main&label=build&style=flat)](https://github.com/Plasius-LTD/game-audio-react/actions/workflows/ci.yml)
 [![coverage](https://img.shields.io/codecov/c/github/Plasius-LTD/game-audio-react)](https://codecov.io/gh/Plasius-LTD/game-audio-react)
