@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Lazy runtime provider, playback/mixer hooks, listener/emitter lifecycle bindings, caption fallback and Player System cue bridge with published core/spatial dependencies for tasks #1 and #2.
+
 - **Added**
   - (placeholder)
 

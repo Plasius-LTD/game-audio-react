@@ -1,0 +1,151 @@
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { GameAudioBus, GameAudioCommand, GameAudioFlags, GameAudioSpatialParameters } from "@plasius/game-audio";
+import { sampleAcousticScene, type AcousticObstacleBounds, type AcousticPosition } from "@plasius/game-audio-spatial";
+
+/** Structural adapter port keeps React independent from browser implementation imports. */
+export interface GameAudioRuntimePort {
+  activate(hasUserActivation: boolean): Promise<{ readonly status: string }>;
+  execute(command: GameAudioCommand): Promise<{ readonly status: string }>;
+  setMuted(muted: boolean): void;
+  setVolume(bus: GameAudioBus, volume: number): void;
+  setFlags(flags: GameAudioFlags): void;
+  updateSpatial(commandId: string, parameters: GameAudioSpatialParameters): void;
+  stopAll(): number;
+  dispose(): Promise<void>;
+}
+export interface GameAudioProviderProps {
+  readonly children?: ReactNode;
+  readonly flags: GameAudioFlags;
+  readonly createRuntime: (onCaption: (event: { readonly caption: string }) => void) => GameAudioRuntimePort;
+  readonly obstacles?: readonly AcousticObstacleBounds[];
+  readonly onCaption?: (caption: string) => void;
+}
+interface AudioContextValue {
+  readonly caption: string;
+  readonly muted: boolean;
+  activate(hasUserActivation: boolean): Promise<{ readonly status: string }>;
+  execute(command: GameAudioCommand, emitterId?: string): Promise<{ readonly status: string }>;
+  setMuted(value: boolean): void;
+  setVolume(bus: GameAudioBus, volume: number): void;
+  stopAll(): void;
+  setListener(position: AcousticPosition): () => void;
+  registerEmitter(id: string, position: AcousticPosition): () => void;
+  updateEmitter(id: string, position: AcousticPosition): void;
+}
+const Context = createContext<AudioContextValue | undefined>(undefined);
+
+/** Audio resources are created only by activate(); unmount always closes the adapter. */
+export function GameAudioProvider(props: GameAudioProviderProps) {
+  const settings = useRef(props); settings.current = props;
+  const runtime = useRef<GameAudioRuntimePort | undefined>(undefined);
+  const emitters = useRef(new Map<string, { position: AcousticPosition; token: object }>());
+  const commands = useRef(new Map<string, Set<string>>());
+  const listener = useRef<AcousticPosition>([0, 0, 0]);
+  const listenerToken = useRef<object | undefined>(undefined);
+  const mounted = useRef(true);
+  const [caption, setCaption] = useState("");
+  const [muted, setMutedState] = useState(false);
+  const mutedRef = useRef(false);
+  const volumes = useRef<Partial<Record<GameAudioBus, number>>>({});
+  const enabled = () => settings.current.flags.foundation === true && settings.current.flags.reactProvider === true;
+  const publishCaption = useCallback((value: string) => {
+    if (!mounted.current) return;
+    setCaption(value);
+    settings.current.onCaption?.(value);
+  }, []);
+  const refreshSpatial = useCallback(() => {
+    for (const [id, emitter] of emitters.current) {
+      const spatial = sampleAcousticScene({ listener: listener.current, emitter: emitter.position, obstacles: settings.current.obstacles ?? [], enabled: settings.current.flags.sfxOcclusion === true });
+      for (const commandId of commands.current.get(id) ?? []) runtime.current?.updateSpatial(commandId, spatial);
+    }
+  }, []);
+  const activate = useCallback(async (hasUserActivation: boolean) => {
+    if (!enabled()) return { status: "disabled" };
+    if (mutedRef.current) return { status: "muted" };
+    if (!hasUserActivation) return { status: "waiting-for-user-activation" };
+    if (!runtime.current) {
+      runtime.current = settings.current.createRuntime(event => publishCaption(event.caption));
+      runtime.current.setFlags(settings.current.flags);
+      for (const [bus, volume] of Object.entries(volumes.current)) runtime.current.setVolume(bus as GameAudioBus, volume);
+    }
+    return runtime.current.activate(true);
+  }, [publishCaption]);
+  const execute = useCallback(async (command: GameAudioCommand, emitterId?: string) => {
+    if (command.type === "play" && command.fallback?.caption) publishCaption(command.fallback.caption);
+    if (!enabled()) return { status: "disabled" };
+    if (!runtime.current) return { status: "waiting-for-user-activation" };
+    if (command.type === "play" && emitterId) {
+      const emitter = emitters.current.get(emitterId);
+      if (!emitter) return { status: "unavailable" };
+      const spatial = sampleAcousticScene({ listener: listener.current, emitter: emitter.position, obstacles: settings.current.obstacles ?? [], enabled: settings.current.flags.sfxOcclusion === true });
+      const result = await runtime.current.execute({ ...command, spatial });
+      if (result.status === "played") {
+        const ids = commands.current.get(emitterId) ?? new Set<string>();
+        ids.add(command.commandId);
+        if (ids.size > 64) ids.delete(ids.values().next().value as string);
+        commands.current.set(emitterId, ids);
+      }
+      return result;
+    }
+    return runtime.current.execute(command);
+  }, [publishCaption]);
+  const setMuted = useCallback((value: boolean) => { mutedRef.current = value; setMutedState(value); runtime.current?.setMuted(value); }, []);
+  const setVolume = useCallback((bus: GameAudioBus, volume: number) => {
+    if (!Number.isFinite(volume) || volume < 0 || volume > 1) throw new RangeError("Invalid volume");
+    volumes.current[bus] = volume; runtime.current?.setVolume(bus, volume);
+  }, []);
+  const stopAll = useCallback(() => { runtime.current?.stopAll(); commands.current.clear(); }, []);
+  const setListener = useCallback((position: AcousticPosition) => {
+    const token = {}; listenerToken.current = token; listener.current = position; refreshSpatial();
+    return () => { if (listenerToken.current === token) { listener.current = [0, 0, 0]; listenerToken.current = undefined; } };
+  }, [refreshSpatial]);
+  const registerEmitter = useCallback((id: string, position: AcousticPosition) => {
+    if (emitters.current.size >= 64 && !emitters.current.has(id)) throw new RangeError("Emitter limit");
+    const token = {}; emitters.current.set(id, { position, token }); refreshSpatial();
+    return () => {
+      if (emitters.current.get(id)?.token !== token) return;
+      emitters.current.delete(id);
+      for (const commandId of commands.current.get(id) ?? []) void runtime.current?.execute({ type: "stop", commandId: `stop-${commandId}`.slice(0, 100), category: "sfx", priority: "normal", issuedAtEpochMs: Date.now(), targetCommandId: commandId });
+      commands.current.delete(id);
+    };
+  }, [refreshSpatial]);
+  const updateEmitter = useCallback((id: string, position: AcousticPosition) => {
+    const emitter = emitters.current.get(id);
+    if (emitter) { emitter.position = position; refreshSpatial(); }
+  }, [refreshSpatial]);
+  const flagKey = JSON.stringify(props.flags);
+  useEffect(() => { runtime.current?.setFlags(settings.current.flags); refreshSpatial(); }, [flagKey, refreshSpatial]);
+  useEffect(() => { refreshSpatial(); }, [props.obstacles, refreshSpatial]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const previous = runtime.current; runtime.current = undefined;
+      previous?.stopAll(); void previous?.dispose();
+      emitters.current.clear(); commands.current.clear();
+    };
+  }, []);
+  const value = useMemo(() => ({ caption, muted, activate, execute, setMuted, setVolume, stopAll, setListener, registerEmitter, updateEmitter }), [caption, muted, activate, execute, setMuted, setVolume, stopAll, setListener, registerEmitter, updateEmitter]);
+  return createElement(Context.Provider, { value }, props.children);
+}
+
+export function useGameAudio(): AudioContextValue {
+  const context = useContext(Context);
+  if (!context) throw new Error("GameAudioProvider is required");
+  return context;
+}
+export function useGameAudioListener(position: AcousticPosition): void {
+  const { setListener } = useGameAudio();
+  useEffect(() => setListener(position), [setListener, position[0], position[1], position[2]]);
+}
+export function useGameAudioEmitter(id: string, position: AcousticPosition): void {
+  const { registerEmitter, updateEmitter } = useGameAudio();
+  useEffect(() => registerEmitter(id, position), [registerEmitter, id]);
+  useEffect(() => updateEmitter(id, position), [updateEmitter, id, position[0], position[1], position[2]]);
+}
+
+/** Player System adapters dispatch presentation cues; domain state stays in the host. */
+export function usePlayerSystemAudioCue() {
+  const { execute } = useGameAudio();
+  return useCallback((command: Extract<GameAudioCommand, { type: "play" }>) => execute({ ...command, category: "system", bus: "system" }), [execute]);
+}
