@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- **Added**
+  - (placeholder)
+
+- **Changed**
+  - (placeholder)
+
+- **Fixed**
+  - (placeholder)
+
+- **Security**
+  - (placeholder)
+
+## [0.2.0] - 2026-11-30
+
 ### Added
 - Lazy runtime provider, playback/mixer hooks, listener/emitter lifecycle bindings, caption fallback and Player System cue bridge with published core/spatial dependencies for tasks #1 and #2.
 
@@ -207,3 +221,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.1.10]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.1.10
 [0.1.11]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.1.11
 [0.1.12]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.1.12
+[0.2.0]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.2.0
