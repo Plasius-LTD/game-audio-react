@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- **Added**
+  - (placeholder)
+
+- **Changed**
+  - (placeholder)
+
+- **Fixed**
+  - (placeholder)
+
+- **Security**
+  - (placeholder)
+
+## [0.3.0] - 2026-12-01
+
 - Add default-deny capability-led mixer/diagnostic hooks, content-free bounded
   snapshots and reduced-intensity controls (#2, #39; Story #899).
 - Add typed Player System cue defaults/fallbacks and project React-provider
@@ -227,3 +241,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.1.11]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.1.11
 [0.1.12]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.1.12
 [0.2.0]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.2.0
+[0.3.0]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.3.0
