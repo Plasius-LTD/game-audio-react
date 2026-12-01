@@ -1,6 +1,6 @@
 {
   "name": "@plasius/game-audio-react",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "React integration scaffold for Plasius game audio runtime packages.",
   "type": "module",
   "sideEffects": false,
