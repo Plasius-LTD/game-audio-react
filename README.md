@@ -1,5 +1,29 @@
 # @plasius/game-audio-react
 
+## Optional Product Hooks
+
+Pass host-evaluated remote `capabilities` decisions to the provider:
+`{ "game.audio.controls": true, "game.audio.diagnostics": true }` only when those
+specific capabilities were granted. Missing, false and truthy non-booleans deny.
+Never substitute the public studio/demo capability or infer a grant locally.
+
+`useGameAudioControls()` exposes `allowed`, activation, mute, category volume,
+stop and `applyReducedIntensity()` using the shared conservative core preset.
+Actions recheck current permission, including stale callbacks after revocation.
+`useGameAudioDiagnostics(intervalMs)` returns a content-free snapshot or null;
+polling defaults to 1000ms (250..10000), stops when permission/flags are revoked,
+and cleans up on unmount. Only bounded counts, mute/pause/duck state and known bus
+volumes are projected. Adapter ports may optionally expose `snapshot()`.
+
+`usePlayerSystemCue()` accepts the core System-cue input: a named cue class,
+stable identity, asset and mandatory caption/visual/haptic/persistent fallback.
+The core builder supplies conservative gain, priority and cooldown; the runtime
+owns repeated-cue suppression. Existing `usePlayerSystemAudioCue()` remains a
+compatible lower-level bridge. World/player authority remains in the host.
+
+See [capability design](docs/design/capability-audio-controls.md) and
+[ADR 0003](docs/adrs/adr-0003-capability-led-audio-presentation.md).
+
 ## Runtime Provider
 
 Wrap a host in `GameAudioProvider` with fresh remote `flags` and a stable

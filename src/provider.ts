@@ -1,6 +1,7 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { GameAudioBus, GameAudioCommand, GameAudioFlags, GameAudioSpatialParameters } from "@plasius/game-audio";
+import { createGameAudioSystemCue, GAME_AUDIO_REDUCED_INTENSITY_VOLUMES, type GameAudioSystemCueInput, type GameAudioBus, type GameAudioCommand, type GameAudioFlags, type GameAudioSpatialParameters } from "@plasius/game-audio";
 import { sampleAcousticScene, type AcousticObstacleBounds, type AcousticPosition } from "@plasius/game-audio-spatial";
+import { GAME_AUDIO_CONTROLS_CAPABILITY_ID, GAME_AUDIO_DIAGNOSTICS_CAPABILITY_ID, projectGameAudioDiagnostics, type GameAudioCapabilities } from "./access.js";
 
 /** Structural adapter port keeps React independent from browser implementation imports. */
 export interface GameAudioRuntimePort {
@@ -12,6 +13,7 @@ export interface GameAudioRuntimePort {
   updateSpatial(commandId: string, parameters: GameAudioSpatialParameters): void;
   stopAll(): number;
   dispose(): Promise<void>;
+  snapshot?(): unknown;
 }
 export interface GameAudioProviderProps {
   readonly children?: ReactNode;
@@ -19,6 +21,7 @@ export interface GameAudioProviderProps {
   readonly createRuntime: (onCaption: (event: { readonly caption: string }) => void) => GameAudioRuntimePort;
   readonly obstacles?: readonly AcousticObstacleBounds[];
   readonly onCaption?: (caption: string) => void;
+  readonly capabilities?: GameAudioCapabilities;
 }
 interface AudioContextValue {
   readonly caption: string;
@@ -31,6 +34,10 @@ interface AudioContextValue {
   setListener(position: AcousticPosition): () => void;
   registerEmitter(id: string, position: AcousticPosition): () => void;
   updateEmitter(id: string, position: AcousticPosition): void;
+  readonly controlsAllowed: boolean;
+  readonly diagnosticsAllowed: boolean;
+  canControl(): boolean;
+  readDiagnostics(): ReturnType<typeof projectGameAudioDiagnostics>;
 }
 const Context = createContext<AudioContextValue | undefined>(undefined);
 
@@ -51,7 +58,7 @@ export function GameAudioProvider(props: GameAudioProviderProps) {
   const publishCaption = useCallback((value: string) => {
     if (!mounted.current) return;
     setCaption(value);
-    settings.current.onCaption?.(value);
+    try { settings.current.onCaption?.(value); } catch { /* Presentation observers cannot change game outcome. */ }
   }, []);
   const refreshSpatial = useCallback(() => {
     for (const [id, emitter] of emitters.current) {
@@ -65,7 +72,7 @@ export function GameAudioProvider(props: GameAudioProviderProps) {
     if (!hasUserActivation) return { status: "waiting-for-user-activation" };
     if (!runtime.current) {
       runtime.current = settings.current.createRuntime(event => publishCaption(event.caption));
-      runtime.current.setFlags(settings.current.flags);
+      runtime.current.setFlags({ ...settings.current.flags, foundation: enabled() });
       for (const [bus, volume] of Object.entries(volumes.current)) runtime.current.setVolume(bus as GameAudioBus, volume);
     }
     return runtime.current.activate(true);
@@ -114,7 +121,7 @@ export function GameAudioProvider(props: GameAudioProviderProps) {
     if (emitter) { emitter.position = position; refreshSpatial(); }
   }, [refreshSpatial]);
   const flagKey = JSON.stringify(props.flags);
-  useEffect(() => { runtime.current?.setFlags(settings.current.flags); refreshSpatial(); }, [flagKey, refreshSpatial]);
+  useEffect(() => { runtime.current?.setFlags({ ...settings.current.flags, foundation: enabled() }); refreshSpatial(); }, [flagKey, refreshSpatial]);
   useEffect(() => { refreshSpatial(); }, [props.obstacles, refreshSpatial]);
   useEffect(() => {
     mounted.current = true;
@@ -125,7 +132,14 @@ export function GameAudioProvider(props: GameAudioProviderProps) {
       emitters.current.clear(); commands.current.clear();
     };
   }, []);
-  const value = useMemo(() => ({ caption, muted, activate, execute, setMuted, setVolume, stopAll, setListener, registerEmitter, updateEmitter }), [caption, muted, activate, execute, setMuted, setVolume, stopAll, setListener, registerEmitter, updateEmitter]);
+  const canControl = useCallback(() => enabled() && settings.current.capabilities?.[GAME_AUDIO_CONTROLS_CAPABILITY_ID] === true, []);
+  const readDiagnostics = useCallback(() => {
+    if (!enabled() || settings.current.capabilities?.[GAME_AUDIO_DIAGNOSTICS_CAPABILITY_ID] !== true) return null;
+    try { return projectGameAudioDiagnostics(runtime.current?.snapshot?.()); } catch { return null; }
+  }, []);
+  const controlsAllowed = enabled() && props.capabilities?.[GAME_AUDIO_CONTROLS_CAPABILITY_ID] === true;
+  const diagnosticsAllowed = enabled() && props.capabilities?.[GAME_AUDIO_DIAGNOSTICS_CAPABILITY_ID] === true;
+  const value = useMemo(() => ({ caption, muted, activate, execute, setMuted, setVolume, stopAll, setListener, registerEmitter, updateEmitter, controlsAllowed, diagnosticsAllowed, canControl, readDiagnostics }), [caption, muted, activate, execute, setMuted, setVolume, stopAll, setListener, registerEmitter, updateEmitter, controlsAllowed, diagnosticsAllowed, canControl, readDiagnostics]);
   return createElement(Context.Provider, { value }, props.children);
 }
 
@@ -148,4 +162,42 @@ export function useGameAudioEmitter(id: string, position: AcousticPosition): voi
 export function usePlayerSystemAudioCue() {
   const { execute } = useGameAudio();
   return useCallback((command: Extract<GameAudioCommand, { type: "play" }>) => execute({ ...command, category: "system", bus: "system" }), [execute]);
+}
+
+/** Typed Player System presentation with mandatory fallback and shared class policy. */
+export function usePlayerSystemCue() {
+  const { execute } = useGameAudio();
+  return useCallback(async (input: GameAudioSystemCueInput) => execute(createGameAudioSystemCue(input)), [execute]);
+}
+
+/** Optional product controls; existing low-level integration remains host-owned. */
+export function useGameAudioControls() {
+  const audio = useGameAudio();
+  return useMemo(() => ({
+    allowed: audio.controlsAllowed,
+    muted: audio.muted,
+    activate: (hasUserActivation: boolean) => audio.canControl() ? audio.activate(hasUserActivation) : Promise.resolve({ status: "denied" }),
+    setMuted: (muted: boolean) => { if (!audio.canControl()) return false; audio.setMuted(muted); return true; },
+    setVolume: (bus: GameAudioBus, volume: number) => { if (!audio.canControl()) return false; audio.setVolume(bus, volume); return true; },
+    stopAll: () => { if (!audio.canControl()) return false; audio.stopAll(); return true; },
+    applyReducedIntensity: () => {
+      if (!audio.canControl()) return false;
+      for (const [bus, volume] of Object.entries(GAME_AUDIO_REDUCED_INTENSITY_VOLUMES)) audio.setVolume(bus as GameAudioBus, volume);
+      return true;
+    },
+  }), [audio]);
+}
+
+/** Poll a whitelisted snapshot only while the host's remote permission remains true. */
+export function useGameAudioDiagnostics(pollIntervalMs = 1000) {
+  if (!Number.isInteger(pollIntervalMs) || pollIntervalMs < 250 || pollIntervalMs > 10000) throw new RangeError("Invalid diagnostic poll interval");
+  const { diagnosticsAllowed, readDiagnostics } = useGameAudio();
+  const [snapshot, setSnapshot] = useState<ReturnType<typeof projectGameAudioDiagnostics>>(null);
+  useEffect(() => {
+    if (!diagnosticsAllowed) return;
+    setSnapshot(readDiagnostics());
+    const timer = setInterval(() => setSnapshot(readDiagnostics()), pollIntervalMs);
+    return () => clearInterval(timer);
+  }, [diagnosticsAllowed, readDiagnostics, pollIntervalMs]);
+  return diagnosticsAllowed ? snapshot : null;
 }
