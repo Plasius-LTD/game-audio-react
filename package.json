@@ -105,8 +105,8 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@plasius/game-audio": "^0.3.0",
-    "@plasius/game-audio-spatial": "^0.3.0"
+    "@plasius/game-audio": "^0.3.2",
+    "@plasius/game-audio-spatial": "^0.3.1"
   },
   "peerDependencies": {
     "react": "^19"
