@@ -13,6 +13,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - (placeholder)
 
 - **Fixed**
+  - (placeholder)
+
+- **Security**
+  - (placeholder)
+
+## [0.3.3] - 2026-12-27
+
+- **Added**
+  - (placeholder)
+
+- **Changed**
+  - (placeholder)
+
+- **Fixed**
   - Stop delayed playback when its emitter unmounts, without attaching stale commands to a replacement emitter.
 
 - **Security**
@@ -276,3 +290,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.3.0]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.3.0
 [0.3.1]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.3.1
 [0.3.2]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.3.2
+[0.3.3]: https://github.com/Plasius-LTD/game-audio-react/releases/tag/v0.3.3
