@@ -14,6 +14,75 @@ describe("React audio lifecycle", () => {
     const view = render(createElement(StrictMode, {}, createElement(GameAudioProvider, { createRuntime: factory, flags: { foundation: enabled, reactProvider: enabled } }, createElement(Probe))));
     return { port, api: () => api, factory, ...view };
   }
+  const play = (commandId: string) => ({
+    type: "play", commandId, category: "sfx", priority: "normal", issuedAtEpochMs: 1,
+    asset: { assetId: "cue", kind: "buffer" },
+  } as const);
+
+  async function pendingPlay() {
+    const f = fixture();
+    await f.api().activate(true);
+    const remove = f.api().registerEmitter("delayed", [1, 0, 0]);
+    const deferred = Promise.withResolvers<{ status: string }>();
+    vi.mocked(f.port.execute).mockReturnValueOnce(deferred.promise);
+    const pending = f.api().execute(play("old"), "delayed");
+    const stops = () => vi.mocked(f.port.execute).mock.calls.flatMap(([command]) =>
+      command.type === "stop" ? [command.targetCommandId] : []);
+    return { ...f, remove, pending, resolve: deferred.resolve, stops };
+  }
+
+  it.each(["before", "after"])("stops delayed playback %s same-ID replacement", async (timing) => {
+    const f = await pendingPlay();
+    f.remove();
+    const replace = async () => {
+      const cleanup = f.api().registerEmitter("delayed", [2, 0, 0]);
+      await f.api().execute(play("new"), "delayed");
+      return cleanup;
+    };
+    const replacement = timing === "after" ? await replace() : undefined;
+    f.resolve({ status: "played" });
+    await f.pending;
+    const cleanup = replacement ?? await replace();
+    f.remove();
+    f.api().updateEmitter("delayed", [3, 0, 0]);
+    expect(f.stops()).toEqual(["old"]);
+    expect(vi.mocked(f.port.updateSpatial).mock.calls.map(([id]) => id)).toEqual(["new"]);
+    cleanup();
+    expect(f.stops()).toEqual(["old", "new"]);
+  });
+
+  it("keeps an already playing replacement with the same command ID", async () => {
+    const f = await pendingPlay();
+    const cleanup = f.api().registerEmitter("delayed", [2, 0, 0]);
+    await f.api().execute(play("old"), "delayed");
+    f.remove();
+    f.resolve({ status: "played" });
+    await f.pending;
+    expect(f.stops()).toEqual([]);
+    cleanup();
+    expect(f.stops()).toEqual(["old"]);
+  });
+
+  it("targets the original runtime after provider teardown", async () => {
+    const f = await pendingPlay();
+    f.unmount();
+    f.resolve({ status: "played" });
+    await f.pending;
+    expect(f.stops()).toEqual(["old"]);
+    expect(f.port.dispose).toHaveBeenCalledOnce();
+    expect(f.port.updateSpatial).not.toHaveBeenCalled();
+  });
+
+  it("does not stop or track a delayed non-played result", async () => {
+    const f = await pendingPlay();
+    f.remove();
+    f.resolve({ status: "unavailable" });
+    expect(await f.pending).toEqual({ status: "unavailable" });
+    f.api().registerEmitter("delayed", [2, 0, 0]);
+    expect(f.stops()).toEqual([]);
+    expect(f.port.updateSpatial).not.toHaveBeenCalled();
+  });
+
   it("creates resources on activation only and disposes on unmount", async () => {
     const f = fixture(); expect(f.factory).not.toHaveBeenCalled();
     await act(async () => { await f.api().activate(true); });

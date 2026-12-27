@@ -40,6 +40,10 @@ stop, and the current accessible caption. `useGameAudioListener(position)` and
 accepts scene bounds from `@plasius/game-audio-spatial`. Moving a registered
 emitter updates existing voices; unmount stops its commands. Registrations are
 bounded and token-owned so stale cleanup cannot remove a newer registration.
+If playback succeeds after its emitter unmounts or is replaced, the provider
+requests a targeted stop on the original runtime. The replacement never inherits
+the pending command or its spatial updates. Use distinct command IDs for
+concurrent playback so the runtime can stop each voice independently.
 `usePlayerSystemAudioCue()` routes presentation commands to the System bus.
 
 Hosts evaluate `game.audio.controls` and `game.audio.diagnostics` capabilities

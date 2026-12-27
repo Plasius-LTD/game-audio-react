@@ -41,6 +41,13 @@ interface AudioContextValue {
 }
 const Context = createContext<AudioContextValue | undefined>(undefined);
 
+function stopEmitterCommand(port: GameAudioRuntimePort, commandId: string) {
+  return port.execute({
+    type: "stop", commandId: `stop-${commandId}`.slice(0, 100),
+    category: "sfx", priority: "normal", issuedAtEpochMs: Date.now(), targetCommandId: commandId,
+  });
+}
+
 /** Audio resources are created only by activate(); unmount always closes the adapter. */
 export function GameAudioProvider(props: GameAudioProviderProps) {
   const settings = useRef(props); settings.current = props;
@@ -85,10 +92,19 @@ export function GameAudioProvider(props: GameAudioProviderProps) {
       const emitter = emitters.current.get(emitterId);
       if (!emitter) return { status: "unavailable" };
       const spatial = sampleAcousticScene({ listener: listener.current, emitter: emitter.position, obstacles: settings.current.obstacles ?? [], enabled: settings.current.flags.sfxOcclusion === true });
-      const result = await runtime.current.execute({ ...command, spatial });
+      const port = runtime.current;
+      const { commandId } = command;
+      const result = await port.execute({ ...command, spatial });
       if (result.status === "played") {
+        if (runtime.current !== port || emitters.current.get(emitterId)?.token !== emitter.token) {
+          // A replacement may already own this command ID on the same runtime.
+          if (runtime.current !== port || !commands.current.get(emitterId)?.has(commandId)) {
+            await stopEmitterCommand(port, commandId);
+          }
+          return result;
+        }
         const ids = commands.current.get(emitterId) ?? new Set<string>();
-        ids.add(command.commandId);
+        ids.add(commandId);
         if (ids.size > 64) ids.delete(ids.values().next().value as string);
         commands.current.set(emitterId, ids);
       }
@@ -112,7 +128,9 @@ export function GameAudioProvider(props: GameAudioProviderProps) {
     return () => {
       if (emitters.current.get(id)?.token !== token) return;
       emitters.current.delete(id);
-      for (const commandId of commands.current.get(id) ?? []) void runtime.current?.execute({ type: "stop", commandId: `stop-${commandId}`.slice(0, 100), category: "sfx", priority: "normal", issuedAtEpochMs: Date.now(), targetCommandId: commandId });
+      if (runtime.current) {
+        for (const commandId of commands.current.get(id) ?? []) void stopEmitterCommand(runtime.current, commandId);
+      }
       commands.current.delete(id);
     };
   }, [refreshSpatial]);
